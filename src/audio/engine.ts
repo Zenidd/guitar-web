@@ -1,15 +1,13 @@
 import { INSTRUMENTS, sampleFile, type InstrumentId } from '../instruments';
 import { parseNote } from '../theory/notes';
 import { buildChain, type Chain } from './chain';
-import { nearestSample } from './samples';
+import { nearestSample, slidePlan } from './samples';
 
-type Voice = { src: AudioBufferSourceNode; gain: GainNode; sample: number; midi: number; bend: number };
+type Voice = { src: AudioBufferSourceNode; gain: GainNode; sample: number; midi: number; bend: number; t0: number; offset: number };
 
 const ATTACK = 0.003;
 const CUT = 0.012;
 const SLIDE = 0.015;
-const MIN_RATE = 0.7;
-const MAX_RATE = 1.45;
 
 const debug = typeof location !== 'undefined' && new URLSearchParams(location.search).has('debug');
 
@@ -78,16 +76,18 @@ export class AudioEngine {
 
   slideTo(string: number, midi: number): void {
     const v = this.voices.get(string);
-    if (!v) return;
-    const rate = 2 ** ((midi + v.bend - v.sample) / 12);
-    if (rate >= MIN_RATE && rate <= MAX_RATE) {
-      v.midi = midi;
-      this.rampRate(v, rate, SLIDE);
+    const bufs = this.current && this.buffers.get(this.current);
+    if (!v || !bufs) return;
+    const plan = slidePlan(v.sample, midi, v.bend, [...bufs.keys()]);
+    v.midi = midi;
+    if (plan.kind === 'ramp') {
+      this.rampRate(v, plan.rate, SLIDE);
       return;
     }
-    // Too far from this sample: cross-fade to a better one, keeping the current level.
-    const level = v.gain.gain.value;
-    const nv = this.startVoice(midi, v.bend, level, false);
+    // A much closer sample exists: cross-fade to it, continuing from the same point of the note's decay
+    // (not from its pluck) and at the current level, so the slide is not heard as a new attack.
+    const elapsed = (this.ctx.currentTime - v.t0) * v.src.playbackRate.value + v.offset;
+    const nv = this.startVoice(midi, v.bend, v.gain.gain.value, false, elapsed);
     this.fadeOut(v, SLIDE * 2);
     if (nv) this.voices.set(string, nv);
   }
@@ -114,22 +114,23 @@ export class AudioEngine {
     this.voices.clear();
   }
 
-  private startVoice(midi: number, bend: number, level: number, attack = true): Voice | null {
+  private startVoice(midi: number, bend: number, level: number, attack = true, offset = 0): Voice | null {
     const bufs = this.current && this.buffers.get(this.current);
     if (!bufs || !this.chain) return null;
     const { sample } = nearestSample(midi, [...bufs.keys()]);
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = bufs.get(sample)!;
+    const from = Math.min(offset, Math.max(0, src.buffer.duration - 0.05));
     src.playbackRate.value = 2 ** ((midi + bend - sample) / 12);
     const gain = this.ctx.createGain();
     const peak = attack ? 0.15 + 0.85 * level : level;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(peak, now + (attack ? ATTACK : SLIDE));
     src.connect(gain).connect(this.chain.input);
-    src.start(now);
+    src.start(now, from);
     src.onended = () => gain.disconnect();
-    return { src, gain, sample, midi, bend };
+    return { src, gain, sample, midi, bend, t0: now, offset: from };
   }
 
   private rampRate(v: Voice, rate: number, time: number) {

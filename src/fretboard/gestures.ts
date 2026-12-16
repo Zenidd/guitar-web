@@ -41,7 +41,7 @@ export class GestureTracker {
     }
     if (zone.kind === 'strum') {
       this.pointers.set(id, { kind: 'strum', band: zone.string, y, t });
-      return [this.pluck(zone.string, PLUCK_VELOCITY)];
+      return this.pluck(zone.string, PLUCK_VELOCITY);
     }
     this.pointers.set(id, zone.kind === 'scroll' ? { kind: 'scroll', x } : { kind: 'none' });
     return [];
@@ -71,7 +71,7 @@ export class GestureTracker {
         const speed = Math.abs(y - p.y) / Math.max(t - p.t, 1);
         const velocity = clamp(0.35 + speed * 0.4, 0.35, 1);
         const step = band > p.band ? 1 : -1;
-        for (let s = p.band + step; s !== band + step; s += step) out.push(this.pluck(s, velocity));
+        for (let s = p.band + step; s !== band + step; s += step) out.push(...this.pluck(s, velocity));
         p.band = band;
       }
       p.y = y;
@@ -127,10 +127,16 @@ export class GestureTracker {
     return best;
   }
 
-  private pluck(string: number, velocity: number): MusicEvent {
+  /** Strikes a string with whatever is fretted on it; a held finger keeps its bend. */
+  private pluck(string: number, velocity: number): MusicEvent[] {
     const held = this.topFingerOn(string);
-    if (held) this.owner.set(string, held[0]);
-    else this.ringing.add(string);
-    return { type: 'noteOn', string, fret: held ? held[1].fret : 0, velocity };
+    if (!held) {
+      this.ringing.add(string);
+      return [{ type: 'noteOn', string, fret: 0, velocity }];
+    }
+    this.owner.set(string, held[0]);
+    const out: MusicEvent[] = [{ type: 'noteOn', string, fret: held[1].fret, velocity }];
+    if (held[1].bend > 0) out.push({ type: 'bend', string, semitones: held[1].bend });
+    return out;
   }
 }

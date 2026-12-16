@@ -77,13 +77,30 @@ function update(patch: Partial<Settings>) {
   const soundChanged = settings.instrument !== prev.instrument;
   if (soundChanged || next.join() !== tuning.join()) stopEverything();
   tuning = next;
-  if (soundChanged && started) started = started.then(() => engine.load(settings.instrument));
+  if (soundChanged && started) {
+    const wanted = settings.instrument;
+    started = started.then(() =>
+      engine.load(wanted).catch(() => {
+        // Could not load (e.g. offline and not cached yet): go back to the instrument that is still loaded.
+        toast(`No se pudo cargar ${INSTRUMENTS[wanted].name}. Comprueba la conexión.`);
+        if (settings.instrument === wanted) update({ instrument: prev.instrument, tuningId: prev.tuningId, customTuning: prev.customTuning });
+      }),
+    );
+  }
   state.look = INSTRUMENTS[settings.instrument].look;
   state.marks = computeMarks(settings, tuning);
   state.labels = settings.learn;
   saveSettings(localStorage, settings);
   relayout(settings.firstFret);
   bar.refresh();
+}
+
+function toast(text: string) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = text;
+  ui.append(t);
+  setTimeout(() => t.remove(), 3500);
 }
 
 function setFirstFret(f: number) {

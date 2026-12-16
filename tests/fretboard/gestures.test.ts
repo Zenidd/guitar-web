@@ -76,6 +76,18 @@ describe('GestureTracker', () => {
     expect(g.move(9, mid(5), stringY(l, 1), 10)).toEqual([{ type: 'slide', string: 1, fret: 5 }]);
   });
 
+  it('a strum re-attack keeps the held finger\'s bend', () => {
+    const g = tracker();
+    const y = stringY(l, 1);
+    g.down(9, mid(7), y, 0);
+    g.move(9, mid(7), y - 0.75 * sp, 5); // bend 1 semitone
+    const ev = g.down(1, 30, y, 10);
+    expect(ev).toEqual([
+      { type: 'noteOn', string: 1, fret: 7, velocity: expect.any(Number) },
+      { type: 'bend', string: 1, semitones: 1 },
+    ]);
+  });
+
   it('faster strums are louder', () => {
     const slow = tracker().down(1, 30, stringY(l, 5), 0);
     const gs = tracker();
