@@ -41,7 +41,7 @@ function styleFor(look: Look, n: number): LookStyle {
   switch (look) {
     case 'rosewoodAcoustic': return { board: 'rosewood', inlay: 'trapezoid', strings };
     case 'ebonyClassical': return { board: 'ebony', inlay: 'smallDot', strings };
-    case 'bass': return { board: 'rosewood', inlay: 'dot', strings };
+    case 'bass': return { board: 'rosewood', inlay: 'trapezoid', strings };
     default: return { board: 'ebony', inlay: 'trapezoid', strings };
   }
 }
@@ -87,8 +87,8 @@ export class FretboardRenderer {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(this.layer, 0, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.drawMarks(g, state);
     const vibrating = this.drawStrings(g, state, style, now);
+    this.drawMarks(g, state);
     this.drawFingers(g, state);
     return vibrating;
   }

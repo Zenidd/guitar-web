@@ -1,31 +1,46 @@
 import './styles.css';
 import { AudioEngine } from './audio/engine';
-import { makeLayout, hitTest, stringSpacing, type Layout } from './fretboard/geometry';
+import { makeLayout, hitTest, stringSpacing, MAX_FRET, VISIBLE_FRETS, type Layout } from './fretboard/geometry';
 import { GestureTracker, type MusicEvent } from './fretboard/gestures';
 import { FretboardRenderer, type RenderState } from './fretboard/render';
 import { INSTRUMENTS } from './instruments';
-import { TUNINGS } from './theory/tunings';
+import { computeMarks } from './marks';
+import { currentTuning, loadSettings, saveSettings, type Settings } from './settings';
+import { mountTopBar } from './ui/topbar';
 
 const canvas = document.createElement('canvas');
 canvas.id = 'board';
-document.body.append(canvas);
+const ui = document.createElement('div');
+ui.id = 'ui';
+document.body.append(canvas, ui);
 
 const engine = new AudioEngine();
 const renderer = new FretboardRenderer(canvas);
-const instrument = INSTRUMENTS.acoustic;
-const tuning = TUNINGS.guitar[0].notes;
+let settings: Settings = loadSettings(localStorage);
+let tuning = currentTuning(settings);
 
-let layout: Layout = makeLayout(innerWidth, innerHeight, tuning.length);
+let layout: Layout = makeLayout(innerWidth, innerHeight, tuning.length, settings.firstFret);
 const tracker = new GestureTracker(() => layout);
 const state: RenderState = {
-  layout, look: instrument.look, pressed: new Map(), plucked: new Map(), marks: [], labels: false,
+  layout,
+  look: INSTRUMENTS[settings.instrument].look,
+  pressed: new Map(),
+  plucked: new Map(),
+  marks: computeMarks(settings, tuning),
+  labels: settings.learn,
 };
 
-function resize() {
-  layout = makeLayout(innerWidth, innerHeight, tuning.length, layout.firstFret);
+function relayout(firstFret = layout.firstFret) {
+  layout = makeLayout(innerWidth, innerHeight, tuning.length, firstFret);
   state.layout = layout;
-  renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1);
+  document.documentElement.style.setProperty('--top-strip', `${layout.topStrip}px`);
+  document.documentElement.style.setProperty('--board-left', `${layout.nutX + layout.nutWidth}px`);
   requestDraw();
+}
+
+function resize() {
+  renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1);
+  relayout();
 }
 
 let frame = 0;
@@ -35,6 +50,39 @@ function requestDraw() {
 function tick() {
   frame = 0;
   if (renderer.draw(state)) requestDraw();
+}
+
+function stopEverything() {
+  apply(tracker.cancelAll());
+  engine.stopAll();
+  fingers.clear();
+  state.pressed.clear();
+}
+
+function update(patch: Partial<Settings>) {
+  const prev = settings;
+  settings = { ...settings, ...patch };
+  if (patch.instrument && INSTRUMENTS[patch.instrument].family !== INSTRUMENTS[prev.instrument].family) {
+    settings.tuningId = 'standard';
+    settings.customTuning = null;
+  }
+  const next = currentTuning(settings);
+  const soundChanged = settings.instrument !== prev.instrument;
+  if (soundChanged || next.join() !== tuning.join()) stopEverything();
+  tuning = next;
+  if (soundChanged && started) started = started.then(() => engine.load(settings.instrument));
+  state.look = INSTRUMENTS[settings.instrument].look;
+  state.marks = computeMarks(settings, tuning);
+  state.labels = settings.learn;
+  saveSettings(localStorage, settings);
+  relayout(settings.firstFret);
+  bar.refresh();
+}
+
+function setFirstFret(f: number) {
+  const ff = Math.min(Math.max(f, 0), MAX_FRET - VISIBLE_FRETS);
+  settings.firstFret = ff;
+  relayout(ff);
 }
 
 function apply(events: MusicEvent[]) {
@@ -47,14 +95,36 @@ function apply(events: MusicEvent[]) {
       case 'slide': engine.slideTo(e.string, tuning[e.string] + e.fret); break;
       case 'bend': engine.bend(e.string, e.semitones); break;
       case 'noteOff': engine.noteOff(e.string); break;
-      case 'scroll':
-        layout = makeLayout(layout.width, layout.height, layout.stringCount, layout.firstFret + e.deltaFrets);
-        state.layout = layout;
-        break;
+      case 'scroll': setFirstFret(layout.firstFret + e.deltaFrets); break;
     }
   }
   requestDraw();
 }
+
+// Smoothly move the neck by a few frets (◀ ▶ buttons).
+let anim = 0;
+function scrollBy(frets: number) {
+  cancelAnimationFrame(anim);
+  const from = layout.firstFret;
+  const to = Math.round(Math.min(Math.max(from + frets, 0), MAX_FRET - VISIBLE_FRETS));
+  const t0 = performance.now();
+  const step = (now: number) => {
+    const k = Math.min(1, (now - t0) / 220);
+    setFirstFret(from + (to - from) * (1 - (1 - k) ** 3));
+    if (k < 1) anim = requestAnimationFrame(step);
+    else saveSettings(localStorage, settings);
+  };
+  anim = requestAnimationFrame(step);
+}
+const arrow = (label: string, d: number) => {
+  const b = document.createElement('button');
+  b.className = 'tab arrow';
+  b.textContent = label;
+  b.addEventListener('pointerdown', (e) => e.stopPropagation());
+  b.addEventListener('click', () => scrollBy(d));
+  return b;
+};
+const bar = mountTopBar(ui, () => settings, update, [arrow('◀', -3), arrow('▶', 3)]);
 
 // Finger drawing: which string each pointer presses, and how far it pulls it.
 const fingers = new Map<number, { string: number; y0: number }>();
@@ -73,7 +143,7 @@ function releasePressed(id: number) {
 let started: Promise<void> | null = null;
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  started ??= engine.unlock().then(() => engine.load('acoustic'));
+  started ??= engine.unlock().then(() => engine.load(settings.instrument));
   canvas.setPointerCapture(e.pointerId);
   const zone = hitTest(layout, e.clientX, e.clientY);
   if (zone.kind === 'string') {
@@ -89,6 +159,7 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   releasePressed(e.pointerId);
   apply(tracker.up(e.pointerId));
+  saveSettings(localStorage, settings);
 });
 canvas.addEventListener('pointercancel', (e) => {
   releasePressed(e.pointerId);
@@ -98,7 +169,7 @@ for (const ev of ['contextmenu', 'gesturestart', 'gesturechange', 'dblclick']) {
   document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) apply(tracker.cancelAll());
+  if (document.hidden) stopEverything();
 });
 
 addEventListener('resize', resize);
