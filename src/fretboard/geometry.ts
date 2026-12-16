@@ -23,8 +23,9 @@ export type Zone =
 export const VISIBLE_FRETS = 15;
 export const MAX_FRET = 22;
 
-export function makeLayout(width: number, height: number, stringCount: number, firstFret = 0): Layout {
-  const pickupWidth = Math.round(width * 0.089);
+/** insetLeft: safe-area inset (notch) on the left, added to the pickup so the strum zone stays visible. */
+export function makeLayout(width: number, height: number, stringCount: number, firstFret = 0, insetLeft = 0): Layout {
+  const pickupWidth = Math.round(width * 0.089 + insetLeft);
   return {
     width,
     height,

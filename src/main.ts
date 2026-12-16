@@ -6,6 +6,7 @@ import { FretboardRenderer, type RenderState } from './fretboard/render';
 import { INSTRUMENTS } from './instruments';
 import { computeMarks } from './marks';
 import { currentTuning, loadSettings, saveSettings, type Settings } from './settings';
+import { mountShell } from './ui/shell';
 import { mountTopBar } from './ui/topbar';
 
 const canvas = document.createElement('canvas');
@@ -30,8 +31,14 @@ const state: RenderState = {
   labels: settings.learn,
 };
 
+// Safe-area inset on the left (the notch in landscape), measured from CSS env().
+const probe = document.createElement('div');
+probe.style.cssText = 'position:fixed;visibility:hidden;padding-left:env(safe-area-inset-left)';
+document.body.append(probe);
+const insetLeft = () => parseFloat(getComputedStyle(probe).paddingLeft) || 0;
+
 function relayout(firstFret = layout.firstFret) {
-  layout = makeLayout(innerWidth, innerHeight, tuning.length, firstFret);
+  layout = makeLayout(innerWidth, innerHeight, tuning.length, firstFret, insetLeft());
   state.layout = layout;
   document.documentElement.style.setProperty('--top-strip', `${layout.topStrip}px`);
   document.documentElement.style.setProperty('--board-left', `${layout.nutX + layout.nutWidth}px`);
@@ -121,10 +128,18 @@ const arrow = (label: string, d: number) => {
   b.className = 'tab arrow';
   b.textContent = label;
   b.addEventListener('pointerdown', (e) => e.stopPropagation());
-  b.addEventListener('click', () => scrollBy(d));
+  if (d) b.addEventListener('click', () => scrollBy(d));
   return b;
 };
-const bar = mountTopBar(ui, () => settings, update, [arrow('◀', -3), arrow('▶', 3)]);
+let started: Promise<void> | null = null;
+const shell = mountShell(ui, async () => {
+  await engine.unlock();
+  started = engine.load(settings.instrument);
+  await started;
+});
+const info = arrow('i', 0);
+info.addEventListener('click', () => shell.showCredits());
+const bar = mountTopBar(ui, () => settings, update, [arrow('◀', -3), arrow('▶', 3), info]);
 
 // Finger drawing: which string each pointer presses, and how far it pulls it.
 const fingers = new Map<number, { string: number; y0: number }>();
@@ -140,10 +155,9 @@ function releasePressed(id: number) {
   if (f && ![...fingers.values()].some((o) => o.string === f.string)) state.pressed.delete(f.string);
 }
 
-let started: Promise<void> | null = null;
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  started ??= engine.unlock().then(() => engine.load(settings.instrument));
+  void engine.unlock();
   canvas.setPointerCapture(e.pointerId);
   const zone = hitTest(layout, e.clientX, e.clientY);
   if (zone.kind === 'string') {

@@ -100,3 +100,58 @@ button {
 .tuner-row .string-no { width: 26px; color: #bfa58c; font-size: 13px; }
 .tuner-row .note { width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 .round { width: 34px; height: 34px; border-radius: 17px; background: rgba(255, 255, 255, 0.12); font-size: 18px; }
+
+.start, .rotate, .credits {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 8, 6, 0.78);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #f6ede2;
+  z-index: 10;
+  text-align: center;
+}
+.start-card, .credits-card { max-width: 440px; padding: 20px 24px; }
+.start h1 { margin: 0 0 18px; font-size: 30px; font-weight: 700; letter-spacing: 0.5px; color: #f0a35e; }
+.start-btn {
+  padding: 14px 30px;
+  border-radius: 28px;
+  background: linear-gradient(180deg, #f08a2c, #c9621a);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(240, 120, 30, 0.35);
+}
+.loading { margin: 14px 0 0; color: #d6bfa6; }
+.hint { margin-top: 22px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.08); font-size: 14px; line-height: 1.45; }
+.hint p { margin: 0 0 8px; }
+.share {
+  display: inline-block;
+  width: 13px;
+  height: 15px;
+  vertical-align: -2px;
+  border: 1.6px solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 3px 3px;
+  position: relative;
+}
+.share::before { content: '↑'; position: absolute; left: 50%; top: -9px; transform: translateX(-50%); font-size: 12px; font-weight: 700; }
+.later, .close { padding: 6px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.12); font-size: 14px; }
+.credits-card { background: rgba(28, 18, 14, 0.95); border-radius: 14px; text-align: left; font-size: 14px; line-height: 1.5; }
+.credits-card h3 { margin: 0 0 8px; color: #e9b98d; }
+.credits-card a { color: #f0a35e; }
+.rotate { display: none; flex-direction: column; z-index: 20; background: #120c09; }
+.rotate p { font-size: 18px; margin: 18px 0 0; }
+.rotate .phone {
+  width: 44px;
+  height: 78px;
+  border: 3px solid #f0a35e;
+  border-radius: 9px;
+  animation: turn 2.4s ease-in-out infinite;
+}
+@keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (max-width: 820px) { .rotate { display: flex; } }
+[hidden] { display: none !important; }

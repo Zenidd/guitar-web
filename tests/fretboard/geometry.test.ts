@@ -37,3 +37,12 @@ describe('geometry', () => {
     expect(fretX(s, 22)).toBeCloseTo(1000, 0);
   });
 });
+
+describe('safe area', () => {
+  it('widens the pickup by the left inset so the notch never covers the strum zone', () => {
+    const n = makeLayout(1000, 400, 6, 0, 47);
+    expect(n.pickupWidth).toBe(makeLayout(1000, 400, 6).pickupWidth + 47);
+    expect(hitTest(n, 60, stringY(n, 2))).toEqual({ kind: 'strum', string: 2 });
+    expect(fretX(n, 15)).toBeCloseTo(1000, 0);
+  });
+});
