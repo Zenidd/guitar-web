@@ -8,19 +8,24 @@ import { computeMarks } from './marks';
 import { currentTuning, loadSettings, saveSettings, type Settings } from './settings';
 import { mountShell } from './ui/shell';
 import { mountTopBar } from './ui/topbar';
+import { stageFor, stageTransform, toStage, type Stage } from './ui/orientation';
 
 const canvas = document.createElement('canvas');
 canvas.id = 'board';
 const ui = document.createElement('div');
 ui.id = 'ui';
-document.body.append(canvas, ui);
+const stageEl = document.createElement('div');
+stageEl.id = 'stage';
+stageEl.append(canvas, ui);
+document.body.append(stageEl);
+let stage: Stage = stageFor(innerWidth, innerHeight);
 
 const engine = new AudioEngine();
 const renderer = new FretboardRenderer(canvas);
 let settings: Settings = loadSettings(localStorage);
 let tuning = currentTuning(settings);
 
-let layout: Layout = makeLayout(innerWidth, innerHeight, tuning.length, settings.firstFret);
+let layout: Layout = makeLayout(stage.width, stage.height, tuning.length, settings.firstFret);
 const tracker = new GestureTracker(() => layout);
 const state: RenderState = {
   layout,
@@ -31,14 +36,15 @@ const state: RenderState = {
   labels: settings.learn,
 };
 
-// Safe-area inset on the left (the notch in landscape), measured from CSS env().
+// Safe-area inset on the stage's left (the notch), measured from CSS env(). When the app is drawn
+// rotated on a portrait screen, the screen's top edge is the stage's left.
 const probe = document.createElement('div');
-probe.style.cssText = 'position:fixed;visibility:hidden;padding-left:env(safe-area-inset-left)';
+probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 0 env(safe-area-inset-left)';
 document.body.append(probe);
-const insetLeft = () => parseFloat(getComputedStyle(probe).paddingLeft) || 0;
+const insetLeft = () => parseFloat(stage.rotated ? getComputedStyle(probe).paddingTop : getComputedStyle(probe).paddingLeft) || 0;
 
 function relayout(firstFret = layout.firstFret) {
-  layout = makeLayout(innerWidth, innerHeight, tuning.length, firstFret, insetLeft());
+  layout = makeLayout(stage.width, stage.height, tuning.length, firstFret, insetLeft());
   state.layout = layout;
   document.documentElement.style.setProperty('--top-strip', `${layout.topStrip}px`);
   document.documentElement.style.setProperty('--board-left', `${layout.nutX + layout.nutWidth}px`);
@@ -46,7 +52,14 @@ function relayout(firstFret = layout.firstFret) {
 }
 
 function resize() {
-  renderer.resize(innerWidth, innerHeight, devicePixelRatio || 1);
+  const next = stageFor(innerWidth, innerHeight);
+  if (next.rotated !== stage.rotated) stopEverything();
+  stage = next;
+  stageEl.style.width = `${stage.width}px`;
+  stageEl.style.height = `${stage.height}px`;
+  stageEl.style.transform = stageTransform(stage);
+  document.documentElement.classList.toggle('rotated', stage.rotated);
+  renderer.resize(stage.width, stage.height, devicePixelRatio || 1);
   relayout();
 }
 
@@ -176,16 +189,18 @@ canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   void engine.unlock();
   canvas.setPointerCapture(e.pointerId);
-  const zone = hitTest(layout, e.clientX, e.clientY);
+  const { x, y } = toStage(stage, e.clientX, e.clientY);
+  const zone = hitTest(layout, x, y);
   if (zone.kind === 'string') {
-    fingers.set(e.pointerId, { string: zone.string, y0: e.clientY });
-    updatePressed(e.pointerId, e.clientX, e.clientY);
+    fingers.set(e.pointerId, { string: zone.string, y0: y });
+    updatePressed(e.pointerId, x, y);
   }
-  apply(tracker.down(e.pointerId, e.clientX, e.clientY, e.timeStamp));
+  apply(tracker.down(e.pointerId, x, y, e.timeStamp));
 });
 canvas.addEventListener('pointermove', (e) => {
-  updatePressed(e.pointerId, e.clientX, e.clientY);
-  apply(tracker.move(e.pointerId, e.clientX, e.clientY, e.timeStamp));
+  const { x, y } = toStage(stage, e.clientX, e.clientY);
+  updatePressed(e.pointerId, x, y);
+  apply(tracker.move(e.pointerId, x, y, e.timeStamp));
 });
 canvas.addEventListener('pointerup', (e) => {
   releasePressed(e.pointerId);

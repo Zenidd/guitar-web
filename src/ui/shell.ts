@@ -1,4 +1,4 @@
-/** Start screen (unlocks audio), install hint for iPhone, "turn your phone" screen and credits. */
+/** Start screen (unlocks audio), install hint for iPhone and credits. */
 
 const HINT_KEY = 'guitar-web:install-hint-dismissed';
 
@@ -23,7 +23,6 @@ async function goFullscreen() {
 }
 
 export function mountShell(root: HTMLElement, onFirstTouch: () => Promise<void>): { showCredits: () => void } {
-  const rotate = h('div', 'rotate', '<div class="phone"></div><p>Gira el móvil</p>');
   const start = h('div', 'start');
   const showHint = isIOS() && !isStandalone() && localStorage.getItem(HINT_KEY) !== '1';
   start.innerHTML = `
@@ -36,7 +35,7 @@ export function mountShell(root: HTMLElement, onFirstTouch: () => Promise<void>)
           <button class="later">Más tarde</button>
         </div>` : ''}
     </div>`;
-  root.append(start, rotate);
+  root.append(start);
 
   start.addEventListener('pointerdown', (e) => e.stopPropagation());
   start.querySelector('.later')?.addEventListener('click', (e) => {
